@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Call Records Analytics Demo</title>
+<style>
+:root{--bg:#f6f8fa;--card:#ffffff;--fg:#14202b;--muted:#586979;--line:#dde4ea;--accent:#0b6e6e;--warm:#c9731a;--bad:#b3261e;--ok:#1d7a46;--chip:#e8f1f1}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1418;--card:#161f26;--fg:#e8eef2;--muted:#9aabb8;--line:#27343e;--accent:#4fc3c3;--warm:#f0a65a;--bad:#ff8a80;--ok:#6fd49a;--chip:#1d2b33}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:24px 16px 56px}
+h1{font-size:1.7rem;line-height:1.2;margin:0 0 6px;text-wrap:balance}
+h2{font-size:1.1rem;margin:0 0 4px}
+p{margin:0 0 10px}
+.sub{color:var(--muted);max-width:68ch}
+.banner{background:var(--chip);border:1px solid var(--line);border-left:4px solid var(--warm);padding:10px 14px;border-radius:8px;margin:16px 0;font-size:.95rem}
+.controls{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 0 18px}
+button{font:inherit;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 14px;cursor:pointer}
+@media (prefers-color-scheme:dark){button{color:#0e1418}}
+label.tog{display:flex;gap:8px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.kpi b{display:block;font-size:1.5rem;line-height:1.2}
+.kpi span{color:var(--muted);font-size:.85rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:16px;min-width:0}
+.card .cap{color:var(--muted);font-size:.9rem;margin-bottom:8px}
+.scroll{overflow-x:auto}
+svg{max-width:100%;height:auto;display:block}
+table{border-collapse:collapse;width:100%;font-size:.92rem;min-width:620px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:.82rem;text-transform:uppercase;letter-spacing:.04em}
+.pill{display:inline-block;background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:.8rem;margin:0 4px 4px 0}
+.alert{color:var(--bad);font-weight:600}
+.good{color:var(--ok);font-weight:600}
+ul{margin:6px 0 0;padding-left:20px}
+li{margin-bottom:4px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.two{grid-template-columns:1fr}}
+footer{color:var(--muted);font-size:.9rem;margin-top:24px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Call records analytics, with toll-fraud detection</h1>
+<p class="sub">A working demo of what an operations team can learn from call detail records (CDRs): when calls arrive, which ones go unanswered, and which extensions suddenly start behaving like a hijacked line.</p>
+
+<div class="banner"><b>This is synthetic data.</b> Every call below is generated in your browser from a random seed. It is not real customer data and not any company's data. The rates used for cost figures are assumptions for illustration.</div>
+
+<div class="controls">
+<button id="regen" type="button">Generate a new fortnight of calls</button>
+<label class="tog"><input type="checkbox" id="fraud" checked> Simulate a toll-fraud attack on one extension</label>
+</div>
+
+<div class="kpis" id="kpis"></div>
+
+<div class="card">
+<h2>When do calls arrive?</h2>
+<div class="cap">Calls by weekday and hour across 14 days. Darker means busier.</div>
+<div class="scroll"><div id="heat"></div></div>
+</div>
+
+<div class="card">
+<h2>Daily call volume</h2>
+<div class="cap">Answered calls against calls that were not answered (no answer, busy or failed).</div>
+<div class="scroll"><div id="bars"></div></div>
+</div>
+
+<div class="card">
+<h2>What an operations team would notice</h2>
+<ul id="insights"></ul>
+</div>
+
+<div class="card">
+<h2>Toll-fraud flags</h2>
+<div class="cap">Each extension is compared with its own normal behaviour on other days. Flags use three plain rules, listed below the table.</div>
+<div class="scroll"><div id="flags"></div></div>
+</div>
+
+<div class="two">
+<div class="card">
+<h2>The three rules</h2>
+<ul>
+<li><b>Burst to the high-cost zone:</b> 5 or more outbound calls in one day to the most expensive destination zone, which these extensions normally never call.</li>
+<li><b>Out-of-hours burst:</b> 10 or more outbound calls between 22:00 and 06:00 from an extension that normally makes almost none.</li>
+<li><b>Minutes far above normal:</b> outbound minutes at least 4 standard deviations above the extension's own average, and above 60 minutes.</li>
+</ul>
+<p style="margin-top:8px">An extension is flagged when it breaks the first rule, or any two.</p>
+</div>
+<div class="card">
+<h2>What this demo is not</h2>
+<ul>
+<li>It is not trained on real traffic. Thresholds would need tuning on a provider's own CDRs.</li>
+<li>With the attack switched off it should flag nothing. If it flags something, that is a false alarm worth studying, not hiding.</li>
+<li>Real CDR fields differ by platform, so the first job is always checking the data: duplicate calls, missing end times and timezone errors.</li>
+</ul>
+</div>
+</div>
+
+<div class="card">
+<h2>What I would do with real call records</h2>
+<ul>
+<li>Load a month of CDRs with SQL, validate them, and document the data standards so everyone trusts the numbers.</li>
+<li>Build a per-customer baseline so one noisy customer does not hide a real attack on a quiet one.</li>
+<li>Send a daily flag list and a weekly missed-call and peak-hour report that support and account teams can act on.</li>
+</ul>
+</div>
+
+<footer>
+Built by Raj Mistry as a demonstration. <a href="https://www.linkedin.com/in/rajmistry16/">LinkedIn</a> | <a href="https://www.github.com/RajProject7">GitHub</a>. Related work: a <a href="https://rajproject7.github.io/fraud-detection-case-study/">fraud classifier case study</a> on 472,000+ card transactions.
+</footer>
+</div>
+
+<script>
+(function(){
+var DAYS=14, NEXT=24;
+var WD=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+var RATE={'UK':0.01,'Europe':0.03,'North America':0.02,'Rest of world':0.15,'High-cost zone':0.60};
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+function curve(h){
+  if(h<8||h>=19) return 0.02;
+  if(h===8) return 0.5;
+  if(h===9) return 0.9;
+  if(h===10||h===11) return 1.1;
+  if(h===12) return 0.8;
+  if(h===13) return 0.6;
+  if(h>=14&&h<=16) return 1.0;
+  if(h===17) return 0.7;
+  return 0.3;
+}
+
+function gen(seed, fraud){
+  var r=mulberry32(seed);
+  function norm(){var u=0,v=0;while(u===0)u=r();v=r();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+  function pois(l){var L=Math.exp(-l),k=0,p=1;do{k++;p*=r();}while(p>L);return k-1;}
+  var exts=[];
+  for(var i=0;i<NEXT;i++){exts.push({id:101+i,base:0.6+r()*2.4,intl:r()<0.25?0.12:0.03});}
+  var calls=[];
+  function dur(){return Math.max(5,Math.min(3600,Math.round(Math.exp(Math.log(150)+0.8*norm()))));}
+  for(var d=0;d<DAYS;d++){
+    var wf=(d%7)<5?1:0.06;
+    for(var e=0;e<exts.length;e++){
+      var x=exts[e];
+      for(var h=0;h<24;h++){
+        var n=pois(x.base*curve(h)*wf);
+        for(var k=0;k<n;k++){
+          var out=r()<0.6, disp, zone='UK', z;
+          if(out){
+            z=r();
+            if(z<x.intl){var q=r();zone=q<0.55?'Europe':(q<0.85?'North America':'Rest of world');}
+            var o=r();
+            disp=o<0.62?'answered':(o<0.90?'no answer':(o<0.96?'busy':'failed'));
+          }else{
+            var pa=(h===12||h===13)?0.78:0.90;
+            var o2=r();
+            disp=o2<pa?'answered':(o2<pa+0.07?'no answer':'busy');
+          }
+          calls.push({d:d,h:h,ext:x.id,out:out,disp:disp,dur:disp==='answered'?dur():0,zone:zone});
+        }
+      }
+    }
+  }
+  if(fraud){
+    var victim=117;
+    for(var hh=1;hh<=4;hh++){
+      for(var c=0;c<45;c++){
+        var ans=r()<0.9;
+        calls.push({d:DAYS-1,h:hh,ext:victim,out:true,disp:ans?'answered':'no answer',dur:ans?Math.round(600+r()*1800):0,zone:'High-cost zone'});
+      }
+    }
+  }
+  return calls;
+}
+
+function detect(calls){
+  var m={}, i, c;
+  for(i=0;i<calls.length;i++){
+    c=calls[i]; if(!c.out) continue;
+    var k=c.ext+'|'+c.d;
+    var o=m[k]||(m[k]={ext:c.ext,d:c.d,calls:0,mins:0,hc:0,ooh:0,cost:0,hours:[]});
+    o.calls++; var mins=c.dur/60; o.mins+=mins; o.cost+=mins*RATE[c.zone];
+    if(c.zone==='High-cost zone'){o.hc++;o.hours.push(c.h);}
+    if(c.h<6||c.h>=22){o.ooh++; if(c.zone!=='High-cost zone')o.hours.push(c.h);}
+  }
+  var byExt={};
+  Object.keys(m).forEach(function(k){var o=m[k];(byExt[o.ext]=byExt[o.ext]||{})[o.d]=o;});
+  var flags=[];
+  Object.keys(byExt).forEach(function(ext){
+    var days=byExt[ext];
+    for(var d=0;d<DAYS;d++){
+      var o=days[d]; if(!o) continue;
+      var oM=[],oO=[],dd;
+      for(dd=0;dd<DAYS;dd++){ if(dd===d) continue; var p=days[dd]; oM.push(p?p.mins:0); oO.push(p?p.ooh:0); }
+      var mean=oM.reduce(function(a,b){return a+b;},0)/oM.length;
+      var sd=Math.sqrt(oM.reduce(function(a,b){return a+(b-mean)*(b-mean);},0)/oM.length);
+      var z=(o.mins-mean)/Math.max(sd,3);
+      var oMean=oO.reduce(function(a,b){return a+b;},0)/oO.length;
+      var rules=[];
+      var r1=o.hc>=5, r2=o.ooh>=10&&oMean<2, r3=z>=4&&o.mins>=60;
+      if(r1) rules.push('Burst to the high-cost zone');
+      if(r2) rules.push('Out-of-hours burst');
+      if(r3) rules.push('Minutes far above normal');
+      if(r1||rules.length>=2){
+        var hrs=o.hours.slice().sort(function(a,b){return a-b;});
+        flags.push({ext:o.ext,d:d,rules:rules,calls:o.calls,mins:Math.round(o.mins),cost:o.cost,from:hrs[0],to:hrs[hrs.length-1]+1});
+      }
+    }
+  });
+  flags.sort(function(a,b){return b.cost-a.cost;});
+  return flags;
+}
+
+function pad(n){return (n<10?'0':'')+n;}
+function money(v){return '£'+Math.round(v).toLocaleString('en-GB');}
+function dayName(d){return WD[d%7]+', day '+(d+1);}
+
+function render(seed,fraud){
+  var calls=gen(seed,fraud);
+  var total=calls.length, ans=0, durSum=0, i, c;
+  var grid=[], dayA=[], dayU=[], hourCalls=[], inH=[], inM=[];
+  for(i=0;i<7;i++){grid.push(new Array(24).fill(0));}
+  for(i=0;i<DAYS;i++){dayA.push(0);dayU.push(0);}
+  for(i=0;i<24;i++){hourCalls.push(0);inH.push(0);inM.push(0);}
+  for(i=0;i<calls.length;i++){
+    c=calls[i];
+    grid[c.d%7][c.h]++; hourCalls[c.h]++;
+    if(c.disp==='answered'){ans++;durSum+=c.dur;dayA[c.d]++;}else{dayU[c.d]++;}
+    if(!c.out){inH[c.h]++; if(c.disp!=='answered')inM[c.h]++;}
+  }
+  var asr=ans/total, acd=ans?durSum/ans:0;
+  var peak=0; for(i=1;i<24;i++){if(hourCalls[i]>hourCalls[peak])peak=i;}
+  var flags=detect(calls);
+
+  document.getElementById('kpis').innerHTML=
+    kpi(total.toLocaleString('en-GB'),'calls in 14 days')+
+    kpi((asr*100).toFixed(1)+'%','answer rate')+
+    kpi(Math.floor(acd/60)+'m '+pad(Math.round(acd%60))+'s','average answered call')+
+    kpi(pad(peak)+':00','busiest hour')+
+    kpi(String(flags.length),'extension-days flagged');
+
+  // heatmap
+  var max=0; grid.forEach(function(row){row.forEach(function(v){if(v>max)max=v;});});
+  var cw=28,ch=22,lx=40,ty=20,W=lx+24*cw+4,H=ty+7*ch+4,s='';
+  s+='<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" role="img" aria-label="Heatmap of calls by weekday and hour">';
+  for(var h=0;h<24;h+=3){s+='<text x="'+(lx+h*cw+2)+'" y="13" font-size="11" fill="currentColor" opacity=".7">'+pad(h)+'</text>';}
+  for(var wd=0;wd<7;wd++){
+    s+='<text x="0" y="'+(ty+wd*ch+15)+'" font-size="12" fill="currentColor">'+WD[wd]+'</text>';
+    for(var hr=0;hr<24;hr++){
+      var v=grid[wd][hr], op=max?(0.06+0.94*v/max):0.06;
+      s+='<rect x="'+(lx+hr*cw)+'" y="'+(ty+wd*ch)+'" width="'+(cw-2)+'" height="'+(ch-2)+'" rx="3" style="fill:var(--accent);fill-opacity:'+op.toFixed(2)+'"><title>'+WD[wd]+' '+pad(hr)+':00, '+v+' calls</title></rect>';
+    }
+  }
+  s+='</svg>';
+  document.getElementById('heat').innerHTML=s;
+
+  // bars
+  var bw=44,bh=200,bl=40,bt=10,BW=bl+DAYS*bw+4,BH=bt+bh+26,ymax=0;
+  for(i=0;i<DAYS;i++){if(dayA[i]+dayU[i]>ymax)ymax=dayA[i]+dayU[i];}
+  ymax=Math.max(10,Math.ceil(ymax/50)*50);
+  var b='<svg viewBox="0 0 '+BW+' '+BH+'" width="'+BW+'" role="img" aria-label="Daily answered and unanswered calls">';
+  for(var t=0;t<=4;t++){
+    var yv=ymax*t/4, yy=bt+bh-bh*t/4;
+    b+='<line x1="'+bl+'" x2="'+(BW-4)+'" y1="'+yy+'" y2="'+yy+'" stroke="currentColor" opacity=".12"/>';
+    b+='<text x="'+(bl-6)+'" y="'+(yy+4)+'" font-size="11" text-anchor="end" fill="currentColor" opacity=".7">'+Math.round(yv)+'</text>';
+  }
+  for(i=0;i<DAYS;i++){
+    var ha=bh*dayA[i]/ymax, hu=bh*dayU[i]/ymax, x=bl+i*bw+6;
+    b+='<rect x="'+x+'" y="'+(bt+bh-ha)+'" width="'+(bw-12)+'" height="'+ha+'" style="fill:var(--accent)"><title>'+dayName(i)+': '+dayA[i]+' answered</title></rect>';
+    b+='<rect x="'+x+'" y="'+(bt+bh-ha-hu)+'" width="'+(bw-12)+'" height="'+hu+'" style="fill:var(--warm)"><title>'+dayName(i)+': '+dayU[i]+' not answered</title></rect>';
+    b+='<text x="'+(x+(bw-12)/2)+'" y="'+(bt+bh+16)+'" font-size="11" text-anchor="middle" fill="currentColor" opacity=".8">'+WD[i%7]+'</text>';
+  }
+  b+='</svg><div class="cap" style="margin-top:6px"><span style="color:var(--accent)">&#9632;</span> answered &nbsp; <span style="color:var(--warm)">&#9632;</span> not answered</div>';
+  document.getElementById('bars').innerHTML=b;
+
+  // insights
+  var worst=-1,worstRate=0;
+  for(i=0;i<24;i++){ if(inH[i]>=40){var rr=inM[i]/inH[i]; if(rr>worstRate){worstRate=rr;worst=i;}} }
+  var wk=0,we=0; for(i=0;i<DAYS;i++){ if(i%7<5)wk+=dayA[i]+dayU[i]; else we+=dayA[i]+dayU[i]; }
+  var li=[];
+  li.push('Traffic peaks at '+pad(peak)+':00, with '+hourCalls[peak].toLocaleString('en-GB')+' calls over the fortnight.');
+  if(worst>=0) li.push('Inbound calls are missed most often at '+pad(worst)+':00 ('+(worstRate*100).toFixed(0)+'% not answered). Lunchtime cover is the likely cause, and a staffing or routing change there would help.');
+  li.push('Weekends carry only '+(100*we/(wk+we)).toFixed(0)+'% of calls, so any weekend or overnight burst stands out against a very quiet baseline.');
+  document.getElementById('insights').innerHTML=li.map(function(t){return '<li>'+t+'</li>';}).join('');
+
+  // flags
+  var f='';
+  if(!flags.length){
+    f='<p class="good">No extension broke its own normal pattern in this fortnight. Switch on the attack simulation to see a detection.</p>';
+  }else{
+    f='<table><thead><tr><th>When</th><th>Extension</th><th>Rules broken</th><th>Calls</th><th>Minutes</th><th>Illustrative cost</th></tr></thead><tbody>';
+    flags.forEach(function(x){
+      f+='<tr><td>'+dayName(x.d)+'<br><span style="color:var(--muted)">'+pad(x.from)+':00 to '+pad(x.to)+':00</span></td><td>ext '+x.ext+'</td><td>'+x.rules.map(function(t){return '<span class="pill">'+t+'</span>';}).join('')+'</td><td>'+x.calls+'</td><td>'+x.mins.toLocaleString('en-GB')+'</td><td class="alert">'+money(x.cost)+'</td></tr>';
+    });
+    f+='</tbody></table><p class="cap" style="margin-top:8px">Cost uses assumed rates per minute: UK £0.01, Europe £0.03, North America £0.02, rest of world £0.15, high-cost zone £0.60. These are illustrations, not real tariffs.</p>';
+  }
+  document.getElementById('flags').innerHTML=f;
+}
+function kpi(v,l){return '<div class="kpi"><b>'+v+'</b><span>'+l+'</span></div>';}
+
+var seed=20261208;
+var fr=document.getElementById('fraud');
+document.getElementById('regen').addEventListener('click',function(){seed=Math.floor(Math.random()*1e9);render(seed,fr.checked);});
+fr.addEventListener('change',function(){render(seed,fr.checked);});
+render(seed,fr.checked);
+})();
+</script>
+</body>
+</html>
